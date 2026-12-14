@@ -1575,21 +1575,19 @@ export default function SettingsModal() {
                   )}
                 </div>
                 {activeMultimodalFamily ? (
-                  <select
+                  <Select
                     value={activeProfile.model}
-                    onChange={(e) => {
-                      updateActiveProfile({ model: e.target.value })
-                      commitActiveProfilePatch({ model: e.target.value })
+                    onChange={(val) => {
+                      updateActiveProfile({ model: String(val) })
+                      commitActiveProfilePatch({ model: String(val) })
                     }}
-                    className="w-full rounded-xl border border-gray-200/70 bg-white/60 px-3 py-2.5 text-sm text-gray-700 outline-none transition focus:border-blue-300 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-gray-200 dark:focus:border-blue-500/50"
-                  >
-                    {(activeMultimodalFamily.models.includes(activeProfile.model)
+                    options={(activeMultimodalFamily.models.includes(activeProfile.model)
                       ? activeMultimodalFamily.models
                       : [activeProfile.model, ...activeMultimodalFamily.models]
-                    ).map((model) => (
-                      <option key={model} value={model}>{model}</option>
-                    ))}
-                  </select>
+                    ).map((model) => ({ label: model, value: model }))}
+                    showValueTooltips={false}
+                    className="w-full rounded-xl border border-gray-200/70 bg-white/60 px-3 py-2.5 text-sm text-gray-700 outline-none transition focus:border-blue-300 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-gray-200 dark:focus:border-blue-500/50"
+                  />
                 ) : (
                   <input
                     value={activeProfile.model}
