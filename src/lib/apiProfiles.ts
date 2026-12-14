@@ -587,7 +587,7 @@ function readMultimodalInjectedVersion(value: unknown): number {
 
 export function normalizeSettings(input: Partial<AppSettings> | unknown): AppSettings {
   const record = input && typeof input === 'object' ? input as Record<string, unknown> : {}
-  const customProviders = ensureMultimodalChatProvider(ensureVibeLearningProvider(normalizeCustomProviderDefinitions(record.customProviders)))
+  let customProviders = ensureMultimodalChatProvider(ensureVibeLearningProvider(normalizeCustomProviderDefinitions(record.customProviders)))
   const customProviderIds = new Set(customProviders.map((provider) => provider.id))
   const legacyApiMode: ApiMode = record.apiMode === 'responses' ? 'responses' : 'images'
   const legacyProfile = createDefaultOpenAIProfile({
@@ -605,7 +605,15 @@ export function normalizeSettings(input: Partial<AppSettings> | unknown): AppSet
   const normalizedProfiles = Array.isArray(record.profiles) && record.profiles.length
     ? record.profiles.map((profile) => normalizeApiProfile(profile, undefined, customProviderIds))
     : [legacyProfile]
-  const profiles = ensureMultimodalProfiles(normalizedProfiles, { enabled: PRO_PRESET, version: readMultimodalInjectedVersion(record.multimodalInjected) })
+  let profiles = ensureMultimodalProfiles(normalizedProfiles, { enabled: PRO_PRESET, version: readMultimodalInjectedVersion(record.multimodalInjected) })
+  // Pro 构建:配置列表只保留中转站 11 个家族,清掉默认/新配置/VibeLearning 等历史残留
+  if (PRO_PRESET) {
+    const familyIds = new Set(createMultimodalProfiles(DEFAULT_API_TIMEOUT).map((profile) => profile.id))
+    profiles = profiles.filter((profile) => familyIds.has(profile.id))
+    customProviders = customProviders.filter((provider) =>
+      provider.id === MULTIMODAL_CHAT_PROVIDER_ID || provider.id === MULTIMODAL_MJ_PROVIDER_ID,
+    )
+  }
   const activeProfileId = typeof record.activeProfileId === 'string' && profiles.some((p) => p.id === record.activeProfileId)
     ? record.activeProfileId
     : profiles[0].id
