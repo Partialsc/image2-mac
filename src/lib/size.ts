@@ -327,6 +327,18 @@ export function snapToAdobeSize(size: string) {
   return ADOBE_SIZE_TABLE[tier][nearest.key]
 }
 
+const RATIO_ONLY_PATTERN = /^\s*\d+(?:\.\d+)?\s*:\s*\d+(?:\.\d+)?\s*$/
+
+// 比例字符串(1:1/3:4)转成 1K 像素尺寸;像素与 auto 原样返回。
+// 用于从 Midjourney 的比例画幅切到图片接口家族时,避免把 "1:1" 直接发给 OpenAI 尺寸参数。
+export function toPixelSize(size: string) {
+  const trimmed = size.trim()
+  if (!trimmed || trimmed === 'auto') return trimmed
+  // 只认冒号比例;1024x1024 这类像素尺寸不能当比例处理
+  if (!RATIO_ONLY_PATTERN.test(trimmed)) return trimmed
+  return calculateImageSize('1K', trimmed) ?? trimmed
+}
+
 // Gemini 3 原生 imageConfig.imageSize 档位,由像素尺寸推导
 export function imageSizeForGemini(size: string): SizeTier | null {
   if (!size || size === 'auto') return null

@@ -213,6 +213,13 @@ describe('家族参数兼容', () => {
     expect(params.n).toBe(4)
   })
 
+  it('从比例画幅切到图片接口家族时转回像素尺寸', () => {
+    const settings = createSettings('openai-image-stable')
+    const params = normalizeParamsForSettings({ ...DEFAULT_PARAMS, size: '1:1' }, settings)
+
+    expect(params.size).toBe('1024x1024')
+  })
+
   it('不支持质量的家族回落到 auto', () => {
     const settings = createSettings('banana')
     const params = normalizeParamsForSettings({ ...DEFAULT_PARAMS, quality: 'high' }, settings)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { aspectRatioForGemini, calculateImageSize, imageSizeForGemini, snapToAdobeSize } from './size'
+import { aspectRatioForGemini, calculateImageSize, imageSizeForGemini, snapToAdobeSize, toPixelSize } from './size'
 
 describe('calculateImageSize', () => {
   it('uses common 16:9 display resolutions for the built-in tiers', () => {
@@ -63,5 +63,19 @@ describe('imageSizeForGemini', () => {
     expect(imageSizeForGemini('2048x1152')).toBe('2K')
     expect(imageSizeForGemini('3840x2160')).toBe('4K')
     expect(imageSizeForGemini('auto')).toBeNull()
+  })
+})
+
+describe('toPixelSize', () => {
+  it('把比例画幅转成 1K 像素尺寸', () => {
+    expect(toPixelSize('1:1')).toBe('1024x1024')
+    expect(toPixelSize('3:4')).toBe('768x1024')
+    expect(toPixelSize('16:9')).toBe('1280x720')
+  })
+
+  it('像素尺寸与 auto 原样返回', () => {
+    expect(toPixelSize('1024x1536')).toBe('1024x1536')
+    expect(toPixelSize('auto')).toBe('auto')
+    expect(toPixelSize('')).toBe('')
   })
 })

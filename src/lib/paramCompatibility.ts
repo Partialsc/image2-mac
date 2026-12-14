@@ -1,7 +1,7 @@
 import { DEFAULT_PARAMS, type AppSettings, type TaskParams } from '../types'
 import { getActiveApiProfile } from './apiProfiles'
 import { getMultimodalFamily } from './multimodalPreset'
-import { aspectRatioForGemini, normalizeImageSize, snapToAdobeSize } from './size'
+import { aspectRatioForGemini, normalizeImageSize, snapToAdobeSize, toPixelSize } from './size'
 
 export const DEFAULT_FAL_IMAGE_SIZE = '1360x1024'
 export const MAX_FAL_OUTPUT_IMAGES = 4
@@ -42,9 +42,10 @@ export function normalizeParamsForSettings(
   }
 
   if (family) {
-    // Adobe 家族只接受固定尺寸表,其余尺寸自动吸附到最接近的合法档位
-    if (family.sizeMode === 'adobe' && nextParams.size !== 'auto') {
-      nextParams.size = snapToAdobeSize(nextParams.size)
+    // 从比例画幅(Midjourney)切到图片接口家族时,把 1:1/3:4 转回像素尺寸
+    if (family.sizeMode !== 'ratio' && nextParams.size !== 'auto') {
+      const pixelSize = toPixelSize(nextParams.size)
+      nextParams.size = family.sizeMode === 'adobe' ? snapToAdobeSize(pixelSize) : pixelSize
     }
     // Midjourney 的画幅是比例字符串(3:4),不接受像素尺寸
     if (family.channel === 'midjourney' && nextParams.size !== 'auto') {

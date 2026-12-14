@@ -1,7 +1,7 @@
 import { DEFAULT_STREAM_PARTIAL_IMAGES, type ApiProfile, type CustomProviderDefinition, type CustomProviderPollMapping, type CustomProviderResultMapping, type CustomProviderSubmitMapping, type ImageApiResponse, type ImageResponseItem, type ResponsesApiResponse, type ResponsesOutputItem, type TaskParams } from '../types'
 import { dataUrlToBlob, imageDataUrlToPngBlob, maskDataUrlToPngBlob } from './canvasImage'
 import { buildApiUrl, readClientDevProxyConfig, shouldUseApiProxy } from './devProxy'
-import { aspectRatioForGemini, imageSizeForGemini, snapToAdobeSize } from './size'
+import { aspectRatioForGemini, imageSizeForGemini, snapToAdobeSize, toPixelSize } from './size'
 import { getMultimodalFamily } from './multimodalPreset'
 import {
   assertImageInputPayloadSize,
@@ -488,7 +488,8 @@ async function callImagesApiSingle(opts: CallApiOptions, profile: ApiProfile): P
   const isEdit = inputImageDataUrls.length > 0
   const mime = MIME_MAP[params.output_format] || 'image/png'
   const family = getMultimodalFamily(profile)
-  const requestSize = family?.sizeMode === 'adobe' ? snapToAdobeSize(params.size) : params.size
+  const pixelSize = family && family.sizeMode !== 'ratio' ? toPixelSize(params.size) : params.size
+  const requestSize = family?.sizeMode === 'adobe' ? snapToAdobeSize(pixelSize) : pixelSize
   const includeQuality = !profile.codexCli && (!family || family.qualities.includes(params.quality))
   const includeFormat = !family || family.formats.includes(params.output_format)
   const includeModeration = !family || family.moderation

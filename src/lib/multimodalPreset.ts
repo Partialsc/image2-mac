@@ -134,7 +134,7 @@ export const MULTIMODAL_FAMILIES: MultimodalFamilyPreset[] = [
     channel: 'chat',
     defaultModel: 'gemini-3.1-flash-image-preview',
     models: BANANA_MODELS,
-    sizeMode: 'ratio',
+    sizeMode: 'pixels',
     qualities: [],
     formats: ['png'],
     moderation: false,
