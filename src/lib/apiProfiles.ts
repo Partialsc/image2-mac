@@ -32,7 +32,10 @@ import {
   MULTIMODAL_CHAT_PROVIDER,
   MULTIMODAL_CHAT_PROVIDER_ID,
   MULTIMODAL_DEFAULT_PROFILE_ID,
-  MULTIMODAL_MODELS,
+  MULTIMODAL_FAMILIES,
+  MULTIMODAL_MJ_PROVIDER,
+  MULTIMODAL_MJ_PROVIDER_ID,
+  MULTIMODAL_PROFILE_PREFIX,
 } from './multimodalPreset'
 
 const OPENAI_DEFAULT_BASE_URL = 'https://api.openai.com/v1'
@@ -531,17 +534,49 @@ function validateImportedProfileRecord(input: unknown) {
 
 // Pro 构建:任何机器(含带旧配置数据的老安装)首次运行时补齐内置 multimodal 模型配置。
 // 幂等:按目录版本比较,已注入到当前版本则跳过,避免用户主动删除后被反复加回。
+// 升级目录时把旧模型配置里已填的 Key 迁到对应家族,并清掉已下架模型的出厂配置。
 export function ensureMultimodalProfiles(profiles: ApiProfile[], options: { enabled: boolean, version: number }): ApiProfile[] {
   if (!options.enabled || options.version >= MULTIMODAL_CATALOG_VERSION) return profiles
-  const existingIds = new Set(profiles.map((profile) => profile.id))
-  const missing = createMultimodalProfiles(DEFAULT_API_TIMEOUT).filter((profile) => !existingIds.has(profile.id))
-  return missing.length ? [...profiles, ...missing] : profiles
+
+  const previousKeyed = profiles.filter((profile) => profile.id.startsWith(MULTIMODAL_PROFILE_PREFIX) && profile.apiKey.trim())
+  const inheritedKeyIds = new Set<string>()
+
+  const migrated = createMultimodalProfiles(DEFAULT_API_TIMEOUT).map((profile) => {
+    const sameId = profiles.find((old) => old.id === profile.id && old.apiKey.trim())
+    if (sameId) return { ...profile, apiKey: sameId.apiKey, timeout: sameId.timeout }
+
+    const family = MULTIMODAL_FAMILIES.find((item) => `${MULTIMODAL_PROFILE_PREFIX}${item.id}` === profile.id)
+    // 同一模型可能属于多个分组(gpt-image-2 等),只有唯一归属时才敢迁移 Key,避免迁到错误分组
+    const sameModel = previousKeyed.find((old) =>
+      family?.models.includes(old.model) &&
+      !inheritedKeyIds.has(old.id) &&
+      MULTIMODAL_FAMILIES.filter((item) => item.models.includes(old.model)).length === 1,
+    )
+    if (!sameModel) return profile
+    inheritedKeyIds.add(sameModel.id)
+    return { ...profile, apiKey: sameModel.apiKey, timeout: sameModel.timeout }
+  })
+
+  const validIds = new Set(migrated.map((profile) => profile.id))
+  const kept = profiles.filter((profile) => {
+    if (!profile.id.startsWith(MULTIMODAL_PROFILE_PREFIX) || validIds.has(profile.id)) return true
+    if (!profile.apiKey.trim()) return false
+    // Key 已迁到新家族配置的旧模型配置不再保留,避免列表里出现重复模型
+    return !inheritedKeyIds.has(profile.id)
+  })
+
+  const existingIds = new Set(kept.map((profile) => profile.id))
+  const missing = migrated.filter((profile) => !existingIds.has(profile.id))
+  return missing.length ? [...kept, ...missing] : kept
 }
 
-// Pro 构建:确保聊天式生图服务商定义存在(banana 系模型依赖)
+// Pro 构建:确保聊天式生图与 Midjourney 异步服务商定义存在
 function ensureMultimodalChatProvider(providers: CustomProviderDefinition[]): CustomProviderDefinition[] {
-  if (!PRO_PRESET || providers.some((provider) => provider.id === MULTIMODAL_CHAT_PROVIDER_ID)) return providers
-  return [...providers, MULTIMODAL_CHAT_PROVIDER]
+  if (!PRO_PRESET) return providers
+  const next = [...providers]
+  if (!next.some((provider) => provider.id === MULTIMODAL_CHAT_PROVIDER_ID)) next.push(MULTIMODAL_CHAT_PROVIDER)
+  if (!next.some((provider) => provider.id === MULTIMODAL_MJ_PROVIDER_ID)) next.push(MULTIMODAL_MJ_PROVIDER)
+  return next
 }
 
 function readMultimodalInjectedVersion(value: unknown): number {
@@ -761,10 +796,13 @@ function isDefaultVibeLearningProfile(profile: ApiProfile): boolean {
 }
 
 function hasOnlyDefaultProfiles(settings: AppSettings): boolean {
-  if (settings.profiles.length === MULTIMODAL_MODELS.length &&
+  if (settings.profiles.length === MULTIMODAL_FAMILIES.length &&
       settings.profiles.every((profile) => isDefaultMultimodalProfile(profile))) {
+    const providerIds = new Set(settings.customProviders.map((provider) => provider.id))
     return settings.activeProfileId === MULTIMODAL_DEFAULT_PROFILE_ID &&
-      settings.customProviders.every((provider) => provider.id === MULTIMODAL_CHAT_PROVIDER_ID)
+      providerIds.size === 2 &&
+      providerIds.has(MULTIMODAL_CHAT_PROVIDER_ID) &&
+      providerIds.has(MULTIMODAL_MJ_PROVIDER_ID)
   }
   if (settings.profiles.length !== 1) return false
   const profile = settings.profiles[0]

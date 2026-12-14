@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { calculateImageSize, normalizeImageSize, parseRatio, type SizeTier } from '../lib/size'
+import { ADOBE_SIZE_TABLE, calculateImageSize, normalizeImageSize, parseRatio, type SizeTier } from '../lib/size'
 import { usePreventBackgroundScroll } from '../hooks/usePreventBackgroundScroll'
 import ViewportTooltip from './ViewportTooltip'
 
 const TIERS: SizeTier[] = ['1K', '2K', '4K']
 const SIZE_LIMIT_TEXT = '由于模型限制，最终输出会自动规整到合法尺寸：\n宽高均为 16 的倍数，最大边长 3840px，宽高比不超过 3:1，总像素限制为 655360-8294400。'
+const ADOBE_SIZE_LIMIT_TEXT = 'Adobe image2 家族只接受这套固定分辨率，其他尺寸会直接返回 400。'
 const RATIOS = [
   { label: '1:1', value: '1:1' },
   { label: '3:2', value: '3:2' },
@@ -14,6 +15,8 @@ const RATIOS = [
   { label: '4:3', value: '4:3' },
   { label: '3:4', value: '3:4' },
   { label: '21:9', value: '21:9' },
+  { label: '5:4', value: '5:4' },
+  { label: '4:5', value: '4:5' },
 ]
 
 interface Props {
@@ -21,6 +24,8 @@ interface Props {
   onSelect: (size: string) => void
   onClose: () => void
   allowAuto?: boolean
+  /** pixels: 像素尺寸;adobe: Adobe 固定尺寸表;ratio: 只输出比例(用于 Midjourney) */
+  sizeMode?: 'pixels' | 'adobe' | 'ratio'
 }
 
 type Mode = 'auto' | 'ratio' | 'resolution'
@@ -31,20 +36,28 @@ function parseSize(size: string) {
   return { width: match[1], height: match[2] }
 }
 
-function findPresetForSize(size: string) {
+function findPresetForSize(size: string, sizeMode: 'pixels' | 'adobe' | 'ratio') {
   const normalized = normalizeImageSize(size)
   for (const tier of TIERS) {
     for (const ratio of RATIOS) {
-      if (calculateImageSize(tier, ratio.value) === normalized) {
+      const preset = sizeMode === 'adobe'
+        ? ADOBE_SIZE_TABLE[tier][ratio.value]
+        : calculateImageSize(tier, ratio.value)
+      if (preset === normalized) {
         return { tier, ratio: ratio.value }
       }
     }
   }
+  if (sizeMode === 'ratio' && RATIOS.some((ratio) => ratio.value === size.trim())) {
+    return { tier: '1K' as SizeTier, ratio: size.trim() }
+  }
   return null
 }
 
-export default function SizePickerModal({ currentSize, onSelect, onClose, allowAuto = true }: Props) {
+export default function SizePickerModal({ currentSize, onSelect, onClose, allowAuto = true, sizeMode = 'pixels' }: Props) {
   usePreventBackgroundScroll(true)
+  const ratioOnly = sizeMode === 'ratio'
+  const adobe = sizeMode === 'adobe'
 
   const modalRef = useRef<HTMLDivElement>(null)
   const mouseDownTargetRef = useRef<EventTarget | null>(null)
@@ -69,12 +82,13 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, allowA
     mouseDownTargetRef.current = null
   }
 
-  const currentPreset = findPresetForSize(currentSize)
+  const currentPreset = findPresetForSize(currentSize, sizeMode)
   const currentParsedSize = parseSize(currentSize)
   const [mode, setMode] = useState<Mode>(() => {
     if (!currentSize || currentSize === 'auto') return allowAuto ? 'auto' : 'ratio'
+    if (ratioOnly) return 'ratio'
     if (currentPreset) return 'ratio'
-    return 'resolution'
+    return adobe ? 'ratio' : 'resolution'
   })
 
   // Ratio mode state
@@ -104,12 +118,15 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, allowA
 
   const previewSize = useMemo(() => {
     if (mode === 'auto') return 'auto'
-    
+
     if (mode === 'ratio') {
-      const size = calculateImageSize(tier, activeRatio)
+      if (ratioOnly) return ratio === 'custom' ? '' : activeRatio
+      const size = adobe
+        ? ADOBE_SIZE_TABLE[tier][activeRatio] ?? null
+        : calculateImageSize(tier, activeRatio)
       return size ? normalizeImageSize(size) : ''
     }
-    
+
     if (mode === 'resolution') {
       const w = parseInt(customW, 10)
       const h = parseInt(customH, 10)
@@ -118,9 +135,9 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, allowA
       }
       return ''
     }
-    
+
     return ''
-  }, [mode, tier, activeRatio, customW, customH])
+  }, [mode, tier, activeRatio, customW, customH, adobe, ratioOnly, ratio])
 
   const isClamped = useMemo(() => {
     if (!previewSize || previewSize === 'auto') return false
@@ -208,14 +225,16 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, allowA
               onClick={() => setMode('ratio')}
               className={`flex-1 rounded-lg py-1.5 text-sm font-medium transition ${mode === 'ratio' ? 'bg-white text-gray-800 shadow-sm dark:bg-gray-700 dark:text-gray-100' : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'}`}
             >
-              按比例
+              {ratioOnly ? '按比例' : '按比例'}
             </button>
-            <button
-              onClick={() => setMode('resolution')}
-              className={`flex-1 rounded-lg py-1.5 text-sm font-medium transition ${mode === 'resolution' ? 'bg-white text-gray-800 shadow-sm dark:bg-gray-700 dark:text-gray-100' : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'}`}
-            >
-              自定义宽高
-            </button>
+            {!ratioOnly && !adobe && (
+              <button
+                onClick={() => setMode('resolution')}
+                className={`flex-1 rounded-lg py-1.5 text-sm font-medium transition ${mode === 'resolution' ? 'bg-white text-gray-800 shadow-sm dark:bg-gray-700 dark:text-gray-100' : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'}`}
+              >
+                自定义宽高
+              </button>
+            )}
           </div>
 
           <div className="h-[380px] max-h-[55vh] overflow-y-auto scrollbar-thin scrollbar-thumb-gray-200 dark:scrollbar-thumb-white/10 pr-1 -mr-1 pb-2">
@@ -239,16 +258,18 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, allowA
 
             {mode === 'ratio' && (
               <div className="space-y-5 animate-fade-in">
-                <section>
-                  <div className="mb-2 text-xs font-medium text-gray-400 dark:text-gray-500">基准分辨率</div>
-                  <div className="grid grid-cols-3 gap-2">
-                    {TIERS.map((item) => (
-                      <button key={item} className={buttonClass(tier === item)} onClick={() => setTier(item)}>
-                        {item}
-                      </button>
-                    ))}
-                  </div>
-                </section>
+                {!ratioOnly && (
+                  <section>
+                    <div className="mb-2 text-xs font-medium text-gray-400 dark:text-gray-500">基准分辨率</div>
+                    <div className="grid grid-cols-3 gap-2">
+                      {TIERS.map((item) => (
+                        <button key={item} className={buttonClass(tier === item)} onClick={() => setTier(item)}>
+                          {item}
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                )}
 
                 <section>
                   <div className="mb-2 text-xs font-medium text-gray-400 dark:text-gray-500">图像比例</div>
@@ -276,13 +297,15 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, allowA
                         </button>
                       )
                     })}
-                    <button className={`${buttonClass(ratio === 'custom')} col-span-4`} onClick={() => setRatio('custom')}>
-                      自定义比例
-                    </button>
+                    {!ratioOnly && (
+                      <button className={`${buttonClass(ratio === 'custom')} col-span-4`} onClick={() => setRatio('custom')}>
+                        自定义比例
+                      </button>
+                    )}
                   </div>
                 </section>
 
-                {ratio === 'custom' && (
+                {ratio === 'custom' && !ratioOnly && (
                   <label className="block animate-fade-in">
                     <span className="mb-2 block text-xs font-medium text-gray-400 dark:text-gray-500">输入自定义比例</span>
                     <input

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { aspectRatioForGemini, calculateImageSize } from './size'
+import { aspectRatioForGemini, calculateImageSize, imageSizeForGemini, snapToAdobeSize } from './size'
 
 describe('calculateImageSize', () => {
   it('uses common 16:9 display resolutions for the built-in tiers', () => {
@@ -39,5 +39,29 @@ describe('aspectRatioForGemini', () => {
     expect(aspectRatioForGemini('1000x1000')).toBe('1:1')
     // 7:5 = 1.4,距 4:3(1.333)与 3:2(1.5)都超过 2.5% 容差
     expect(aspectRatioForGemini('1400x1000')).toBeNull()
+  })
+})
+
+describe('snapToAdobeSize', () => {
+  it('保留表内尺寸,其余尺寸吸附到最接近的比例与档位', () => {
+    expect(snapToAdobeSize('1024x1024')).toBe('1024x1024')
+    expect(snapToAdobeSize('3840x2160')).toBe('3840x2160')
+    expect(snapToAdobeSize('3200x2400')).toBe('3264x2448')
+    expect(snapToAdobeSize('1920x1080')).toBe('2560x1440')
+    expect(snapToAdobeSize('800x800')).toBe('1024x1024')
+  })
+
+  it('auto 与非像素尺寸原样返回', () => {
+    expect(snapToAdobeSize('auto')).toBe('auto')
+    expect(snapToAdobeSize('3:4')).toBe('3:4')
+  })
+})
+
+describe('imageSizeForGemini', () => {
+  it('按最长边推导 1K/2K/4K 档位', () => {
+    expect(imageSizeForGemini('1024x1536')).toBe('1K')
+    expect(imageSizeForGemini('2048x1152')).toBe('2K')
+    expect(imageSizeForGemini('3840x2160')).toBe('4K')
+    expect(imageSizeForGemini('auto')).toBeNull()
   })
 })

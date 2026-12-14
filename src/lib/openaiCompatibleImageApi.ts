@@ -1,7 +1,8 @@
 import { DEFAULT_STREAM_PARTIAL_IMAGES, type ApiProfile, type CustomProviderDefinition, type CustomProviderPollMapping, type CustomProviderResultMapping, type CustomProviderSubmitMapping, type ImageApiResponse, type ImageResponseItem, type ResponsesApiResponse, type ResponsesOutputItem, type TaskParams } from '../types'
 import { dataUrlToBlob, imageDataUrlToPngBlob, maskDataUrlToPngBlob } from './canvasImage'
 import { buildApiUrl, readClientDevProxyConfig, shouldUseApiProxy } from './devProxy'
-import { aspectRatioForGemini } from './size'
+import { aspectRatioForGemini, imageSizeForGemini, snapToAdobeSize } from './size'
+import { getMultimodalFamily } from './multimodalPreset'
 import {
   assertImageInputPayloadSize,
   assertMaskEditFileSize,
@@ -486,6 +487,16 @@ async function callImagesApiSingle(opts: CallApiOptions, profile: ApiProfile): P
     : originalPrompt
   const isEdit = inputImageDataUrls.length > 0
   const mime = MIME_MAP[params.output_format] || 'image/png'
+  const family = getMultimodalFamily(profile)
+  const requestSize = family?.sizeMode === 'adobe' ? snapToAdobeSize(params.size) : params.size
+  const includeQuality = !profile.codexCli && (!family || family.qualities.includes(params.quality))
+  const includeFormat = !family || family.formats.includes(params.output_format)
+  const includeModeration = !family || family.moderation
+  const includeCompression = !family || family.compression
+  const includeDetail = Boolean(family?.detailLevel && params.detail_level != null)
+  if (opts.maskDataUrl && family && !family.mask) {
+    throw new Error(`${family.name} 不支持遮罩编辑,请移除遮罩后再提交。`)
+  }
   const proxyConfig = readClientDevProxyConfig()
   const useApiProxy = shouldUseApiProxy(profile.apiProxy, proxyConfig)
   const requestHeaders = createRequestHeaders(profile)
@@ -501,15 +512,18 @@ async function callImagesApiSingle(opts: CallApiOptions, profile: ApiProfile): P
       const formData = new FormData()
       formData.append('model', profile.model)
       formData.append('prompt', prompt)
-      formData.append('size', params.size)
-      formData.append('output_format', params.output_format)
-      formData.append('moderation', params.moderation)
+      formData.append('size', requestSize)
+      if (includeFormat) formData.append('output_format', params.output_format)
+      if (includeModeration) formData.append('moderation', params.moderation)
 
-      if (!profile.codexCli) {
+      if (includeQuality) {
         formData.append('quality', params.quality)
       }
+      if (includeDetail) {
+        formData.append('detail_level', String(params.detail_level))
+      }
 
-      if (params.output_format !== 'png' && params.output_compression != null) {
+      if (includeCompression && params.output_format !== 'png' && params.output_compression != null) {
         formData.append('output_compression', String(params.output_compression))
       }
       if (params.n > 1) {
@@ -562,16 +576,19 @@ async function callImagesApiSingle(opts: CallApiOptions, profile: ApiProfile): P
       const body: Record<string, unknown> = {
         model: profile.model,
         prompt,
-        size: params.size,
-        output_format: params.output_format,
-        moderation: params.moderation,
+        size: requestSize,
       }
+      if (includeFormat) body.output_format = params.output_format
+      if (includeModeration) body.moderation = params.moderation
 
-      if (!profile.codexCli) {
+      if (includeQuality) {
         body.quality = params.quality
       }
+      if (includeDetail) {
+        body.detail_level = params.detail_level
+      }
 
-      if (params.output_format !== 'png' && params.output_compression != null) {
+      if (includeCompression && params.output_format !== 'png' && params.output_compression != null) {
         body.output_compression = params.output_compression
       }
       if (params.n > 1) {
@@ -904,7 +921,13 @@ async function callChatImageApi(opts: CallApiOptions, profile: ApiProfile): Prom
 
     const generationConfig: Record<string, unknown> = { responseModalities: ['TEXT', 'IMAGE'] }
     const aspectRatio = aspectRatioForGemini(opts.params.size)
-    if (aspectRatio) generationConfig.imageConfig = { aspectRatio }
+    const imageSize = imageSizeForGemini(opts.params.size)
+    if (aspectRatio || imageSize) {
+      generationConfig.imageConfig = {
+        ...(aspectRatio ? { aspectRatio } : {}),
+        ...(imageSize ? { imageSize } : {}),
+      }
+    }
 
     const response = await fetch(buildGenerateContentUrl(profile.baseUrl, profile.model, proxyConfig, useApiProxy), {
       method: 'POST',
@@ -992,6 +1015,10 @@ function createInlineDataPart(dataUrl: string): Record<string, unknown> | null {
 
 async function callCustomHttpImageApi(opts: CallApiOptions, profile: ApiProfile, customProvider: CustomProviderDefinition): Promise<CallApiResult> {
   const { params, inputImageDataUrls } = opts
+  const family = getMultimodalFamily(profile)
+  if (family?.refImages === 'none' && inputImageDataUrls.length) {
+    throw new Error(`${family.name} 不支持参考图,请移除参考图后再提交。`)
+  }
   const isEdit = inputImageDataUrls.length > 0
   const mime = MIME_MAP[params.output_format] || 'image/png'
   const controller = new AbortController()

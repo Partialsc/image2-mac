@@ -121,12 +121,14 @@ export interface AppSettings {
 
 export interface TaskParams {
   size: string
-  quality: 'auto' | 'low' | 'medium' | 'high'
+  quality: 'auto' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
   output_format: 'png' | 'jpeg' | 'webp'
   output_compression: number | null
   moderation: 'auto' | 'low'
   n: number
   transparent_output: boolean
+  /** Adobe image2 的 detail_level(1-5),设置后会覆盖 quality */
+  detail_level?: number | null
 }
 
 export const DEFAULT_PARAMS: TaskParams = {
@@ -137,6 +139,7 @@ export const DEFAULT_PARAMS: TaskParams = {
   moderation: 'auto',
   n: 1,
   transparent_output: false,
+  detail_level: null,
 }
 
 // ===== 输入图片（UI 层面） =====

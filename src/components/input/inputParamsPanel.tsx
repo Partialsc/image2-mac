@@ -1,4 +1,5 @@
 import type { ApiProfile, TaskParams } from '../../types'
+import type { MultimodalFamilyPreset } from '../../lib/multimodalPreset'
 import { dismissAllTooltips } from '../../lib/tooltipDismiss'
 import Select from '../Select'
 import ButtonTooltip from './buttonTooltip'
@@ -16,6 +17,7 @@ export default function InputParamsPanel({
   params,
   setParams,
   activeProfile,
+  family,
   isFalProvider,
   isFalTextToImage,
   displaySize,
@@ -56,6 +58,7 @@ export default function InputParamsPanel({
   params: TaskParams
   setParams: (patch: Partial<TaskParams>) => void
   activeProfile: ApiProfile
+  family: MultimodalFamilyPreset | null
   isFalProvider: boolean
   isFalTextToImage: boolean
   displaySize: string
@@ -117,6 +120,7 @@ export default function InputParamsPanel({
           text={<>fal.ai 的文生图模式不支持 <code className="rounded bg-white/10 px-1 py-0.5 font-mono">auto</code> 参数</>}
         />
       </label>
+      {(!family || family.qualities.length > 0) && (
       <label
         className="relative flex flex-col gap-0.5"
         onMouseEnter={qualityHint.show}
@@ -144,6 +148,8 @@ export default function InputParamsPanel({
           text={isFalProvider ? <>fal.ai 不支持 <code className="rounded bg-white/10 px-1 py-0.5 font-mono">auto</code> 质量参数</> : 'Codex CLI 不支持质量参数'}
         />
       </label>
+      )}
+      {(!family || family.formats.length > 0) && (
       <label className="flex flex-col gap-0.5">
         <span className="text-gray-400 dark:text-gray-500 ml-1">格式</span>
         <Select
@@ -163,6 +169,7 @@ export default function InputParamsPanel({
           className={selectClass}
         />
       </label>
+      )}
       {showTransparentOutputControl ? (
         <label
           className="relative flex flex-col gap-0.5"
@@ -193,7 +200,7 @@ export default function InputParamsPanel({
             text="基于提示词与后处理，并非模型原生生成"
           />
         </label>
-      ) : (
+      ) : family && !family.compression ? null : (
         <label
           className="relative flex flex-col gap-0.5"
           onMouseEnter={compressionHint.show}
@@ -225,6 +232,7 @@ export default function InputParamsPanel({
           />
         </label>
       )}
+      {(!family || family.moderation) && (
       <label
         className="relative flex flex-col gap-0.5"
         onMouseEnter={moderationHint.show}
@@ -255,6 +263,26 @@ export default function InputParamsPanel({
           text="fal.ai 不支持审核参数"
         />
       </label>
+      )}
+      {family?.detailLevel && (
+        <label className="flex flex-col gap-0.5">
+          <span className="text-gray-400 dark:text-gray-500 ml-1">细节等级</span>
+          <Select
+            value={params.detail_level == null ? 'auto' : String(params.detail_level)}
+            onChange={(val) => setParams({ detail_level: val === 'auto' ? null : Number(val) })}
+            options={[
+              { label: 'auto', value: 'auto' },
+              { label: '1', value: '1' },
+              { label: '2', value: '2' },
+              { label: '3', value: '3' },
+              { label: '4', value: '4' },
+              { label: '5', value: '5' },
+            ]}
+            showValueTooltips={false}
+            className={selectClass}
+          />
+        </label>
+      )}
       <label
         className="relative flex flex-col gap-0.5"
         onMouseEnter={() => { showAgentNHint(); streamConcurrentHint.show() }}
@@ -270,7 +298,7 @@ export default function InputParamsPanel({
       >
         <span className="text-gray-400 dark:text-gray-500 ml-1">数量</span>
         <input
-          value={nInput}
+          value={family?.fixedN ? String(family.fixedN) : nInput}
           onChange={(e) => handleNInputChange(e.target.value)}
           onFocus={() => setNInputFocused(true)}
           onBlur={() => {
@@ -278,21 +306,23 @@ export default function InputParamsPanel({
             commitN()
           }}
           onKeyDown={(e) => {
+            if (family?.fixedN) return
             if (e.key === 'ArrowUp') {
               handleNLimitIncreaseAttempt(() => e.preventDefault())
             }
           }}
           onWheel={(e) => {
+            if (family?.fixedN) return
             if (e.deltaY < 0) {
               handleNLimitIncreaseAttempt(() => e.preventDefault())
             }
           }}
-          disabled={agentAutoImageCount}
+          disabled={agentAutoImageCount || Boolean(family?.fixedN)}
           type={agentAutoImageCount ? 'text' : 'number'}
           min={agentAutoImageCount ? undefined : 1}
           max={agentAutoImageCount ? undefined : outputImageLimit}
           className={`px-3 py-1.5 rounded-xl border border-gray-200/60 dark:border-white/[0.08] focus:outline-none text-xs transition-all duration-200 shadow-sm ${
-            agentAutoImageCount
+            agentAutoImageCount || family?.fixedN
               ? 'bg-gray-100/50 dark:bg-white/[0.05] opacity-50 cursor-not-allowed'
               : 'bg-white/50 dark:bg-white/[0.03]'
           }`}

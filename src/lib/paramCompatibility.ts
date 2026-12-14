@@ -1,12 +1,15 @@
 import { DEFAULT_PARAMS, type AppSettings, type TaskParams } from '../types'
 import { getActiveApiProfile } from './apiProfiles'
-import { normalizeImageSize } from './size'
+import { getMultimodalFamily } from './multimodalPreset'
+import { aspectRatioForGemini, normalizeImageSize, snapToAdobeSize } from './size'
 
 export const DEFAULT_FAL_IMAGE_SIZE = '1360x1024'
 export const MAX_FAL_OUTPUT_IMAGES = 4
 export const MAX_OPENAI_OUTPUT_IMAGES = 10
 
 export function getOutputImageLimitForSettings(settings: AppSettings) {
+  const family = getMultimodalFamily(getActiveApiProfile(settings))
+  if (family) return family.fixedN ?? family.maxN
   return getActiveApiProfile(settings).provider === 'fal' ? MAX_FAL_OUTPUT_IMAGES : MAX_OPENAI_OUTPUT_IMAGES
 }
 
@@ -16,11 +19,15 @@ export function normalizeParamsForSettings(
   options: { hasInputImages?: boolean } = {},
 ): TaskParams {
   const activeProfile = getActiveApiProfile(settings)
+  const family = getMultimodalFamily(activeProfile)
   const outputImageLimit = getOutputImageLimitForSettings(settings)
   const nextParams: TaskParams = {
     ...params,
     size: normalizeImageSize(params.size) || DEFAULT_PARAMS.size,
     n: Math.min(outputImageLimit, Math.max(1, params.n || DEFAULT_PARAMS.n)),
+    detail_level: params.detail_level == null
+      ? null
+      : Math.min(5, Math.max(1, Math.trunc(params.detail_level))),
   }
 
   if (activeProfile.provider === 'openai' && activeProfile.codexCli) {
@@ -32,6 +39,31 @@ export function normalizeParamsForSettings(
     if (nextParams.quality === 'auto') nextParams.quality = 'high'
     nextParams.moderation = DEFAULT_PARAMS.moderation
     nextParams.output_compression = DEFAULT_PARAMS.output_compression
+  }
+
+  if (family) {
+    // Adobe 家族只接受固定尺寸表,其余尺寸自动吸附到最接近的合法档位
+    if (family.sizeMode === 'adobe' && nextParams.size !== 'auto') {
+      nextParams.size = snapToAdobeSize(nextParams.size)
+    }
+    // Midjourney 的画幅是比例字符串(3:4),不接受像素尺寸
+    if (family.channel === 'midjourney' && nextParams.size !== 'auto') {
+      nextParams.size = aspectRatioForGemini(nextParams.size) ?? nextParams.size
+    }
+    if (family.fixedN) nextParams.n = family.fixedN
+    if (!family.qualities.length) {
+      nextParams.quality = 'auto'
+    } else if (!family.qualities.includes(nextParams.quality)) {
+      nextParams.quality = family.qualities.includes('auto') ? 'auto' : family.qualities[0] as TaskParams['quality']
+    }
+    if (!family.formats.length) {
+      nextParams.output_format = 'png'
+    } else if (!family.formats.includes(nextParams.output_format)) {
+      nextParams.output_format = family.formats[0]
+    }
+    if (!family.moderation) nextParams.moderation = 'auto'
+    if (!family.compression) nextParams.output_compression = null
+    if (!family.detailLevel) nextParams.detail_level = null
   }
 
   // grok 系模型不接受 size:auto(实测报 invalid image size: auto),替换为具体尺寸

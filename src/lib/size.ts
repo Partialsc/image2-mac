@@ -255,6 +255,90 @@ export function calculateImageSize(tier: SizeTier, ratio: string) {
   return `${bestWidth}x${bestHeight}`
 }
 
+// Adobe image2 家族(原生 4k / adobe-2526)只接受这套固定分辨率,传其他尺寸会 400
+export const ADOBE_SIZE_TABLE: Record<SizeTier, Record<string, string>> = {
+  '1K': {
+    '1:1': '1024x1024',
+    '5:4': '1120x896',
+    '4:5': '896x1120',
+    '4:3': '1152x864',
+    '3:4': '864x1152',
+    '3:2': '1248x832',
+    '2:3': '832x1248',
+    '16:9': '1280x720',
+    '9:16': '720x1280',
+    '21:9': '1456x624',
+  },
+  '2K': {
+    '1:1': '2048x2048',
+    '5:4': '2240x1792',
+    '4:5': '1792x2240',
+    '4:3': '2304x1728',
+    '3:4': '1728x2304',
+    '3:2': '2496x1664',
+    '2:3': '1664x2496',
+    '16:9': '2560x1440',
+    '9:16': '1440x2560',
+    '21:9': '3024x1296',
+  },
+  '4K': {
+    '1:1': '2880x2880',
+    '5:4': '3200x2560',
+    '4:5': '2560x3200',
+    '4:3': '3264x2448',
+    '3:4': '2448x3264',
+    '3:2': '3504x2336',
+    '2:3': '2336x3504',
+    '16:9': '3840x2160',
+    '9:16': '2160x3840',
+    '21:9': '3696x1584',
+  },
+}
+
+/**
+ * 把任意尺寸吸附到 Adobe 尺寸表里最接近的档位。
+ * 档位按最长边判断,比例按最接近的表内比例判断。
+ */
+export function snapToAdobeSize(size: string) {
+  const trimmed = size.trim()
+  if (!trimmed || trimmed === 'auto') return trimmed
+
+  const match = trimmed.match(SIZE_PATTERN)
+  if (!match) return trimmed
+  const width = Number(match[1])
+  const height = Number(match[2])
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return trimmed
+
+  for (const tier of Object.keys(ADOBE_SIZE_TABLE) as SizeTier[]) {
+    if (Object.values(ADOBE_SIZE_TABLE[tier]).includes(`${width}x${height}`)) return `${width}x${height}`
+  }
+
+  const maxEdge = Math.max(width, height)
+  const tier: SizeTier = maxEdge >= 2800 ? '4K' : maxEdge >= 1800 ? '2K' : '1K'
+  const target = width / height
+  const ratios = Object.keys(ADOBE_SIZE_TABLE[tier])
+  const nearest = ratios
+    .map((key) => {
+      const [ratioWidth, ratioHeight] = key.split(':').map(Number)
+      return { key, delta: Math.abs(target - ratioWidth / ratioHeight) / (ratioWidth / ratioHeight) }
+    })
+    .sort((a, b) => a.delta - b.delta)[0]
+
+  return ADOBE_SIZE_TABLE[tier][nearest.key]
+}
+
+// Gemini 3 原生 imageConfig.imageSize 档位,由像素尺寸推导
+export function imageSizeForGemini(size: string): SizeTier | null {
+  if (!size || size === 'auto') return null
+  const match = size.trim().match(SIZE_PATTERN)
+  if (!match) return null
+  const maxEdge = Math.max(Number(match[1]), Number(match[2]))
+  if (!Number.isFinite(maxEdge) || maxEdge <= 0) return null
+  if (maxEdge >= 2800) return '4K'
+  if (maxEdge >= 1800) return '2K'
+  return '1K'
+}
+
 // Gemini 原生生图(generateContent)支持的 imageConfig.aspectRatio 取值
 const GEMINI_ASPECT_RATIOS = ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9']
 const GEMINI_ASPECT_TOLERANCE = 0.025

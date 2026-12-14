@@ -27,7 +27,7 @@ import {
   normalizeStreamPartialImages,
   switchApiProfileProvider,
 } from '../lib/apiProfiles'
-import { MULTIMODAL_MODELS } from '../lib/multimodalPreset'
+import { getMultimodalModelSuggestions } from '../lib/multimodalPreset'
 import { copyTextToClipboard, getClipboardFailureMessage } from '../lib/clipboard'
 import { requestBrowserNotificationPermission, type BrowserNotificationPermissionResult } from '../lib/browserNotification'
 import { DEFAULT_AGENT_MAX_TOOL_ROUNDS, DEFAULT_STREAM_PARTIAL_IMAGES, type AgentApiConfigMode, type ApiProfile, type AppSettings, type CustomProviderDefinition, type ZipDownloadRoute } from '../types'
@@ -219,8 +219,8 @@ export default function SettingsModal() {
   const activeProfileApiProxyEligible = isProfileApiProxyEligible(draft, activeProfile)
   const activeCustomProviderAsync = isAsyncCustomProvider(activeCustomProvider)
   const modelSuggestionOptions = modelSuggestions ??
-    (isProPresetBuild() && activeProfile.provider === 'openai' && (activeProfile.apiMode ?? DEFAULT_SETTINGS.apiMode) === 'images'
-      ? MULTIMODAL_MODELS.map((preset) => preset.model)
+    (isProPresetBuild() && activeProfile.baseUrl.includes('vibelearning.top')
+      ? getMultimodalModelSuggestions(activeProfile)
       : [])
 
   // 用当前配置的 Key 调 GET /v1/models,按分组拉取可用模型列表
